@@ -1,0 +1,79 @@
+export type AiId = "chatgpt" | "claude" | "gemini";
+
+export type Ai = {
+  id: AiId;
+  name: string;
+  /** True when a link can open this AI with the prompt already typed in. */
+  prefill: boolean;
+  open: (prompt: string) => string;
+};
+
+// ChatGPT and Claude accept a prompt in the link (?q=). Neither sends it without
+// a tap. Gemini has no such link, so the prompt goes on the clipboard instead.
+export const AIS: Ai[] = [
+  {
+    id: "chatgpt",
+    name: "ChatGPT",
+    prefill: true,
+    open: (p) => `https://chatgpt.com/?q=${encodeURIComponent(p)}`,
+  },
+  {
+    id: "claude",
+    name: "Claude",
+    prefill: true,
+    open: (p) => `https://claude.ai/new?q=${encodeURIComponent(p)}`,
+  },
+  {
+    id: "gemini",
+    name: "Gemini",
+    prefill: false,
+    open: () => "https://gemini.google.com/app",
+  },
+];
+
+export const aiById = (id: AiId): Ai => AIS.find((a) => a.id === id) ?? AIS[0];
+
+/**
+ * The prompt the visitor's AI runs. The AI only gathers the story as data.
+ * The site does the design, so every AI produces the same deck.
+ */
+export function buildPrompt(year: number, origin: string, name: string): string {
+  const who = name.trim().replace(/["\\]/g, "").slice(0, 24);
+  const shape =
+    `{"v":1,"ai":"<your product name>","year":${year},` +
+    (who ? `"name":"${who}",` : "") +
+    `"counted":true,"seen":"<how much of my history you could see>",` +
+    `"totals":{"chats":0,"activeDays":0,"streak":0,"streakFrom":"...","streakTo":"...","busiestDay":"...","busiestCount":0},` +
+    `"months":[12 numbers, Jan to Dec],"weekdays":[7 numbers, Mon to Sun],"hours":[24 numbers, midnight to 11 PM],` +
+    `"topics":[{"label":"...","n":0}],` +
+    `"phases":[{"when":"...","what":"..."}],` +
+    `"stories":[{"title":"...","big":"...","lines":["...","..."]}],` +
+    `"curveballs":["..."],` +
+    `"phrase":{"text":"...","note":"..."},` +
+    `"type":{"name":"...","why":"..."}}`;
+
+  return [
+    `Make my "year in chats" story for ${year}: a recap of my chats with you from January 1 to today. A site will turn it into cards I can post.`,
+    ``,
+    `1. See what you can reach. If you have a tool that lists or searches my past chats with dates, go through the whole year, not a sample, and count with code where you can. If you only have memory of past chats, use that and leave out every number you can't count. Never estimate.`,
+    ``,
+    `2. Collect:`,
+    `- totals: chats, days with at least one chat, longest streak with its dates, busiest day. Write dates like "Oct 3".`,
+    `- chats per month, per weekday and per hour of the day in my local time`,
+    `- 5 to 7 plain topic buckets with counts`,
+    `- 3 or 4 phases of the year, each with a span like "Jan to Mar"`,
+    `- 3 to 5 storylines with real details: something I trained for, built, planned, learned or fixed, and how it went. "big" is the one headline number or result, like a finish time. Skip it if there isn't one.`,
+    `- 5 to 7 curveballs, my funniest or most out-of-nowhere questions`,
+    `- a phrase I type a lot`,
+    `- a 2 or 3 word "type" for me and one sentence on why`,
+    ``,
+    `3. Privacy. This goes on social media. Leave out health, mental health, money, pay, job hunting, legal or relationship trouble, religion, politics, other people's names and children's names. Don't name my employer or any work project, and call work "the day job". If unsure, leave it out. Don't invent anything.`,
+    ``,
+    `4. Reply with one line on how much of my history you could see, then one code block holding JSON in this shape. Drop any field you can't fill honestly, set "counted" to false if you counted nothing, and keep every string under 90 characters.`,
+    ``,
+    shape,
+    ``,
+    `5. If you can run code, also build this link with the same JSON URL-encoded after "#s=" and give it to me to tap: ${origin}/#s=`,
+    `If you can't, tell me to copy the code block and paste it at ${origin}`,
+  ].join("\n");
+}

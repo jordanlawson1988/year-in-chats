@@ -1,0 +1,266 @@
+"use client";
+
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import type { CSSProperties, MouseEvent } from "react";
+import type { Story } from "@/lib/story";
+import { cardToBlob, deliver } from "@/lib/export";
+import { cn } from "@/lib/utils/cn";
+import { buildCards, T, TONE } from "@/components/cards";
+
+type Props = { story: Story; sample: boolean; onReset: () => void };
+
+const step = (i: number) => ({ "--i": i }) as CSSProperties;
+const fileName = (k: number) => `year-in-chats-${String(k + 1).padStart(2, "0")}.png`;
+
+export default function Deck({ story, sample, onReset }: Props) {
+  const cards = useMemo(() => buildCards(story, sample), [story, sample]);
+  const [hidden, setHidden] = useState<string[]>([]);
+  const [at, setAt] = useState(0);
+  const [edit, setEdit] = useState(false);
+  const [clean, setClean] = useState(false);
+  const [busy, setBusy] = useState<"" | "one" | "all">("");
+  const [msg, setMsg] = useState("");
+  const [ready, setReady] = useState<File[] | null>(null);
+  const deck = useRef<HTMLDivElement>(null);
+  const lastTap = useRef(0);
+
+  const visible = cards.filter((c) => !hidden.includes(c.id));
+  const total = visible.length + 1; // the closing card is always last
+  const cur = Math.min(at, total - 1);
+  const onEnd = cur === total - 1;
+  const endColor = visible[visible.length - 1]?.color === "ink" ? "pine" : "ink";
+  const tone = onEnd ? "dark" : TONE[visible[cur].color];
+
+  const go = (n: number) => {
+    const el = deck.current;
+    if (!el) return;
+    const k = Math.max(0, Math.min(total - 1, n));
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollTo({ left: k * el.clientWidth, behavior: calm ? "auto" : "smooth" });
+  };
+
+  // Follow the scroller: the card in view decides the counter and the chrome color.
+  useEffect(() => {
+    const el = deck.current;
+    if (!el) return;
+    let frame = 0;
+    const onScroll = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        setAt(Math.round(el.scrollLeft / (el.clientWidth || 1)));
+      });
+    };
+    const onResize = () => {
+      el.scrollLeft = Math.round(el.scrollLeft / (el.clientWidth || 1)) * el.clientWidth;
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onResize);
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onResize);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, []);
+
+  // Play a card's entrance each time it comes into view.
+  useEffect(() => {
+    const el = deck.current;
+    if (!el) return;
+    const nodes = Array.from(el.querySelectorAll<HTMLElement>(".card"));
+    if (!("IntersectionObserver" in window)) {
+      nodes.forEach((n) => n.classList.add("on"));
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) =>
+        entries.forEach((en) => {
+          if (en.intersectionRatio >= 0.25) en.target.classList.add("on");
+          else if (!en.isIntersecting) en.target.classList.remove("on");
+        }),
+      { root: el, threshold: [0, 0.25] },
+    );
+    nodes.forEach((n) => io.observe(n));
+    return () => io.disconnect();
+  }, [total]);
+
+  // "Edit text" makes the words on every card editable in place.
+  useEffect(() => {
+    deck.current?.querySelectorAll("[data-e]").forEach((n) => {
+      if (edit) n.setAttribute("contenteditable", "plaintext-only");
+      else n.removeAttribute("contenteditable");
+    });
+  }, [edit, total]);
+
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    const el = e.target as HTMLElement | null;
+    if (el?.isContentEditable || (el && /INPUT|TEXTAREA/.test(el.tagName))) return;
+    if (e.key === "ArrowRight") {
+      e.preventDefault();
+      go(cur + 1);
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      go(cur - 1);
+    } else if (e.key === "Escape") {
+      setClean(false);
+      setEdit(false);
+    }
+  });
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => onKey(e);
+    document.addEventListener("keydown", handler);
+    return () => document.removeEventListener("keydown", handler);
+  }, []);
+
+  const tap = (e: MouseEvent<HTMLDivElement>) => {
+    if (edit || (e.target as HTMLElement).closest("button, a")) return;
+    if (clean) {
+      // Clean view has no buttons, so a double tap is the way back out.
+      if (e.timeStamp - lastTap.current < 320) {
+        lastTap.current = 0;
+        setClean(false);
+        return;
+      }
+      lastTap.current = e.timeStamp;
+    }
+    const box = e.currentTarget.getBoundingClientRect();
+    go(e.clientX - box.left < box.width * 0.3 ? cur - 1 : cur + 1);
+  };
+
+  const remove = () => {
+    if (!onEnd) setHidden((h) => [...h, visible[cur].id]);
+  };
+
+  const hand = async (files: File[]) => {
+    const how = await deliver(files);
+    const many = files.length > 1;
+    if (how === "blocked") {
+      setReady(files);
+      setMsg(many ? `${files.length} images are ready.` : "Your image is ready.");
+    } else {
+      setReady(null);
+      setMsg(how === "downloaded" ? (many ? `${files.length} images downloaded.` : "Image downloaded.") : "");
+    }
+  };
+
+  const save = async (which: "one" | "all") => {
+    const el = deck.current;
+    if (!el || busy) return;
+    setBusy(which);
+    setReady(null);
+    setMsg(which === "all" ? "Making your images" : "");
+    try {
+      const nodes = Array.from(el.querySelectorAll<HTMLElement>(".card"));
+      const picks = which === "one" ? [cur] : visible.map((_, k) => k);
+      const files: File[] = [];
+      for (const k of picks) {
+        const blob = await cardToBlob(nodes[k], window.location.host);
+        files.push(new File([blob], fileName(k), { type: "image/png" }));
+      }
+      await hand(files);
+    } catch {
+      setMsg("That didn't save. Use Clean view on the last card and take a screenshot instead.");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  return (
+    <div className={cn("phone", clean && "clean", edit && "editing")} data-tone={tone}>
+      <header className="top">
+        <div className="segs" aria-hidden="true">
+          {Array.from({ length: total }, (_, k) => (
+            <i key={k} className={cn("seg", k <= cur && "done")} />
+          ))}
+        </div>
+        <div className="brand">
+          <span>{`${cur + 1} / ${total}`}</span>
+          <span className="tools">
+            <button type="button" aria-pressed={edit} onClick={() => setEdit((v) => !v)}>
+              {edit ? "Done editing" : "Edit text"}
+            </button>
+            {!onEnd && (
+              <button type="button" onClick={remove}>
+                Remove card
+              </button>
+            )}
+          </span>
+        </div>
+      </header>
+
+      <div className="deck" ref={deck} tabIndex={0} aria-roledescription="carousel" aria-label="Your year in chats" onClick={tap}>
+        {visible.map((c, k) => (
+          <section key={c.id} className={`card k-${c.color}`} data-tone={TONE[c.color]} aria-label={`${k + 1} of ${total}, ${c.label}`}>
+            {c.body}
+          </section>
+        ))}
+        <section className={`card k-${endColor}`} data-tone="dark" aria-label={`${total} of ${total}, the end`}>
+          <T as="h2" className="h pop r">{`That's ${story.year}.`}</T>
+          <T className="p r" i={1}>
+            {story.seen ??
+              (story.counted ? `Counted by ${story.ai} from your chat history.` : `Written by ${story.ai} from what it remembers of your chats.`)}
+          </T>
+          <div className="btns r noshot" style={step(2)}>
+            <button type="button" className="act" disabled={busy !== ""} onClick={() => save("all")}>
+              {busy === "all" ? "Making images" : "Save all images"}
+            </button>
+            <button
+              type="button"
+              className="act alt"
+              onClick={() => {
+                setEdit(false);
+                setClean(true);
+                go(0);
+              }}
+            >
+              Clean view
+            </button>
+            <button type="button" className="act alt" onClick={onReset}>
+              Start over
+            </button>
+          </div>
+          <p className="note r noshot" style={step(3)}>
+            Nothing here was sent to a server. Your story lives in this page and in the link that brought you. In clean view, double-tap to
+            bring the buttons back.
+          </p>
+        </section>
+      </div>
+
+      {msg && (
+        <p className="toast" role="status">
+          <span>{msg}</span>
+          {ready && (
+            <button type="button" onClick={() => hand(ready)}>
+              Share
+            </button>
+          )}
+          <button
+            type="button"
+            className="x"
+            aria-label="Dismiss"
+            onClick={() => {
+              setMsg("");
+              setReady(null);
+            }}
+          >
+            ×
+          </button>
+        </p>
+      )}
+
+      <nav className="nav" aria-label="Cards">
+        <button type="button" disabled={cur === 0} onClick={() => go(cur - 1)}>
+          Back
+        </button>
+        {!onEnd && (
+          <button type="button" className="save" disabled={busy !== ""} onClick={() => save("one")}>
+            {busy === "one" ? "Saving" : "Save image"}
+          </button>
+        )}
+        <button type="button" onClick={() => go(onEnd ? 0 : cur + 1)}>
+          {onEnd ? "Replay" : "Next"}
+        </button>
+      </nav>
+    </div>
+  );
+}

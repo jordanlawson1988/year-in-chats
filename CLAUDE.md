@@ -32,6 +32,7 @@ Next.js 16 differs from older versions. Read the guide in `node_modules/next/dis
 
 ```
 app/            layout, the single page, globals.css (tokens + all deck styles)
+                icon.svg is the favicon art. favicon.ico and apple-icon.png are rendered from it.
 components/
   App.tsx       flow: home -> waiting -> deck. Reads the link fragment and session storage.
   Home.tsx      pick an AI, optional first name, sample

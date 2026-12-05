@@ -326,7 +326,7 @@ body {
 .hours span { font: 400 var(--fs-s)/1 var(--mono); }
 
 .type { font: 800 calc(var(--fs-mega) * .66)/.88 var(--display); letter-spacing: -.045em; margin: 0; overflow-wrap: anywhere; }
-.type span { display: block; color: var(--bone); font-size: 1.4em; }
+.type b { display: block; font-weight: inherit; color: var(--bone); font-size: 1.4em; }
 
 .btns { display: flex; flex-wrap: wrap; gap: 8px; }
 .act { position: relative; align-self: flex-start; font: 700 var(--fs-b)/1 var(--body); background: var(--sun); color: var(--ink); border-radius: 99px; padding: 13px 18px; cursor: pointer; }

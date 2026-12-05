@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import type { CSSProperties, MouseEvent } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties, FormEvent, MouseEvent } from "react";
+import { editFor, withEdit, withHidden, type Edits } from "@/lib/edits";
 import type { Story } from "@/lib/story";
 import { cardToBlob, deliver } from "@/lib/export";
 import { cn } from "@/lib/utils/cn";
@@ -10,6 +11,9 @@ import { buildCards, T, TONE } from "@/components/cards";
 type Props = {
   story: Story;
   sample: boolean;
+  /** Cards the visitor removed and words they rewrote, as saved for this tab. */
+  edits: Edits;
+  onEdits: (change: (edits: Edits) => Edits) => void;
   onReset: () => void;
   /** Present when the story has no counts yet. Resolves to an error message, or "" on success. */
   onExport?: (file: File, onStep: (message: string) => void) => Promise<string>;
@@ -20,9 +24,16 @@ type Props = {
 const step = (i: number) => ({ "--i": i }) as CSSProperties;
 const fileName = (k: number) => `year-in-chats-${String(k + 1).padStart(2, "0")}.png`;
 
-export default function Deck({ story, sample, onReset, onExport, onAddStory }: Props) {
+/** Call `each` with every editable node in the deck and the key its edit is saved under. */
+function eachSpot(deck: HTMLElement | null, each: (node: HTMLElement, key: string) => void) {
+  deck?.querySelectorAll<HTMLElement>("[data-card]").forEach((card) => {
+    card.querySelectorAll<HTMLElement>("[data-e]").forEach((node, k) => each(node, `${card.dataset.card}/${k}`));
+  });
+}
+
+export default function Deck({ story, sample, edits, onEdits, onReset, onExport, onAddStory }: Props) {
   const cards = useMemo(() => buildCards(story, sample), [story, sample]);
-  const [hidden, setHidden] = useState<string[]>([]);
+  const hidden = edits.hidden;
   const [at, setAt] = useState(0);
   const [edit, setEdit] = useState(false);
   const [clean, setClean] = useState(false);
@@ -31,6 +42,8 @@ export default function Deck({ story, sample, onReset, onExport, onAddStory }: P
   const [ready, setReady] = useState<File[] | null>(null);
   const deck = useRef<HTMLDivElement>(null);
   const lastTap = useRef(0);
+  // What each editable spot said as first drawn, before any edit went back in.
+  const originals = useRef<Map<string, string> | null>(null);
 
   const visible = cards.filter((c) => !hidden.includes(c.id));
   const total = visible.length + 1; // the closing card is always last
@@ -46,6 +59,21 @@ export default function Deck({ story, sample, onReset, onExport, onAddStory }: P
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     el.scrollTo({ left: k * el.clientWidth, behavior: calm ? "auto" : "smooth" });
   };
+
+  // Put saved edits back into the cards. The words are edited in the page
+  // itself, outside React, so this runs once, before the first paint.
+  const restore = useEffectEvent(() => {
+    if (originals.current) return;
+    const first = new Map<string, string>();
+    eachSpot(deck.current, (node, key) => {
+      const was = node.textContent ?? "";
+      first.set(key, was);
+      const now = editFor(edits, key, was);
+      if (now !== undefined) node.textContent = now;
+    });
+    originals.current = first;
+  });
+  useLayoutEffect(() => restore(), []);
 
   // Follow the scroller: the card in view decides the counter and the chrome color.
   useEffect(() => {
@@ -136,7 +164,20 @@ export default function Deck({ story, sample, onReset, onExport, onAddStory }: P
   };
 
   const remove = () => {
-    if (!onEnd) setHidden((h) => [...h, visible[cur].id]);
+    if (onEnd) return;
+    const id = visible[cur].id;
+    onEdits((e) => withHidden(e, id));
+  };
+
+  // Save each edit as it is typed, so a reload doesn't undo it.
+  const typed = (e: FormEvent<HTMLDivElement>) => {
+    const node = (e.target as HTMLElement).closest<HTMLElement>("[data-e]");
+    const card = node?.closest<HTMLElement>("[data-card]");
+    if (!node || !card) return;
+    const key = `${card.dataset.card}/${Array.from(card.querySelectorAll("[data-e]")).indexOf(node)}`;
+    const was = originals.current?.get(key);
+    const now = node.textContent ?? "";
+    if (was !== undefined) onEdits((saved) => withEdit(saved, key, was, now));
   };
 
   const hand = async (files: File[]) => {
@@ -206,13 +247,13 @@ export default function Deck({ story, sample, onReset, onExport, onAddStory }: P
         </div>
       </header>
 
-      <div className="deck" ref={deck} tabIndex={0} aria-roledescription="carousel" aria-label="Your year in chats" onClick={tap}>
+      <div className="deck" ref={deck} tabIndex={0} aria-roledescription="carousel" aria-label="Your year in chats" onClick={tap} onInput={typed}>
         {visible.map((c, k) => (
-          <section key={c.id} className={`card k-${c.color}`} data-tone={TONE[c.color]} aria-label={`${k + 1} of ${total}, ${c.label}`}>
+          <section key={c.id} className={`card k-${c.color}`} data-card={c.id} data-tone={TONE[c.color]} aria-label={`${k + 1} of ${total}, ${c.label}`}>
             {c.body}
           </section>
         ))}
-        <section className={`card k-${endColor}`} data-tone="dark" aria-label={`${total} of ${total}, the end`}>
+        <section className={`card k-${endColor}`} data-card="end" data-tone="dark" aria-label={`${total} of ${total}, the end`}>
           <T as="h2" className="h pop r">{`That's ${story.year}.`}</T>
           <T className="p r" i={1}>
             {story.seen ??

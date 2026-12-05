@@ -30,6 +30,8 @@ type Tag = "h2" | "p" | "li" | "span" | "dt" | "dd" | "b";
 /**
  * Text the visitor can edit. The deck switches `contenteditable` on for every
  * [data-e] node when "Edit text" is on, so edits happen in place on the card.
+ * The deck saves each edit by the node's position on its card, so one T must
+ * not sit inside another.
  */
 export function T({ as: As = "p", className, i, children }: { as?: Tag; className?: string; i?: number; children: ReactNode }) {
   return (
@@ -324,8 +326,8 @@ export function buildCards(story: Story, sample: boolean): CardSpec[] {
       body: (
         <>
           <p className="note r">{`Your ${year} type`}</p>
-          <h2 data-e="" className="type r" style={step(1)}>
-            {words.join(" ")} <span>{last}</span>
+          <h2 className="type r" style={step(1)}>
+            {words.length > 0 && <T as="span">{words.join(" ")}</T>} <T as="b">{last}</T>
           </h2>
           {story.type.why && (
             <T className="p r" i={2}>

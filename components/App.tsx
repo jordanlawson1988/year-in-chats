@@ -1,30 +1,41 @@
 "use client";
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from "react";
 import Deck from "@/components/Deck";
 import Home from "@/components/Home";
 import Waiting from "@/components/Waiting";
 import { countYear, mergeCounts, pickYear, readExportFile } from "@/lib/chatExport";
+import { cleanEdits, noEdits, type Edits } from "@/lib/edits";
 import { AIS, aiById, buildPrompt, type Ai, type AiId } from "@/lib/prompt";
 import { cleanStory, parseStory, sampleStory, type Story } from "@/lib/story";
 
 type Stage = "home" | "waiting" | "deck";
-type Boot = { stage: Stage; aiId: AiId; name: string; story: Story | null; counts: Story | null; sample: boolean };
+type Boot = { stage: Stage; aiId: AiId; name: string; story: Story | null; counts: Story | null; sample: boolean; edits: Edits };
 
 // Session storage keeps this tab's place while the visitor is away in their AI.
 const KEY = "yic:v1";
 // Counts from an export are numbers only. They sit in local storage so a story
 // link that opens in a new tab can still pick them up.
 const COUNTS_KEY = "yic:counts:v1";
+// The first name for the cover sits there too, for the same reason: an AI often
+// leaves it out of the story, and its link opens in a tab that never saw it typed.
+const NAME_KEY = "yic:name:v1";
+
+const same = (a: Story | null, b: Story | null) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Where the visitor starts: a story in the link wins, then whatever this tab had open. */
 function readBoot(): Boot {
-  const boot: Boot = { stage: "home", aiId: "chatgpt", name: "", story: null, counts: null, sample: false };
+  const boot: Boot = { stage: "home", aiId: "chatgpt", name: "", story: null, counts: null, sample: false, edits: noEdits() };
   try {
     const kept = localStorage.getItem(COUNTS_KEY);
     if (kept) boot.counts = cleanStory(JSON.parse(kept));
   } catch {
     // No stored counts.
+  }
+  try {
+    boot.name = (localStorage.getItem(NAME_KEY) ?? "").slice(0, 24);
+  } catch {
+    // No stored name.
   }
   try {
     const saved: unknown = JSON.parse(sessionStorage.getItem(KEY) ?? "null");
@@ -38,6 +49,7 @@ function readBoot(): Boot {
         boot.story = story;
         boot.sample = s.sample === true;
       }
+      boot.edits = cleanEdits(s.edits);
       if (s.stage === "waiting") boot.stage = "waiting";
       else if (s.stage === "deck" && (story || boot.counts)) boot.stage = "deck";
     }
@@ -46,6 +58,8 @@ function readBoot(): Boot {
   }
   const linked = parseStory(window.location.hash);
   if (linked) {
+    // A reload still has the story in its link. Only a different story is a fresh start.
+    if (!same(linked, boot.story)) boot.edits = noEdits();
     boot.story = linked;
     boot.sample = false;
     boot.stage = "deck";
@@ -77,31 +91,37 @@ function Flow() {
   const [story, setStory] = useState<Story | null>(boot.story);
   const [counts, setCounts] = useState<Story | null>(boot.counts);
   const [sample, setSample] = useState(boot.sample);
+  const [edits, setEdits] = useState(boot.edits);
   const [run, setRun] = useState(0);
 
   // A story link tapped while the page is already open only changes the fragment.
+  const onHash = useEffectEvent(() => {
+    const linked = parseStory(window.location.hash);
+    if (!linked) return;
+    if (!same(linked, story)) setEdits(noEdits());
+    setStory(linked);
+    setSample(false);
+    setStage("deck");
+    setRun((r) => r + 1);
+  });
   useEffect(() => {
-    const onHash = () => {
-      const linked = parseStory(window.location.hash);
-      if (!linked) return;
-      setStory(linked);
-      setSample(false);
-      setStage("deck");
-      setRun((r) => r + 1);
-    };
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
+    const handler = () => onHash();
+    window.addEventListener("hashchange", handler);
+    return () => window.removeEventListener("hashchange", handler);
   }, []);
 
   useEffect(() => {
     try {
-      sessionStorage.setItem(KEY, JSON.stringify({ stage, aiId, name, story, sample }));
+      sessionStorage.setItem(KEY, JSON.stringify({ stage, aiId, name, story, sample, edits }));
       if (counts) localStorage.setItem(COUNTS_KEY, JSON.stringify(counts));
       else localStorage.removeItem(COUNTS_KEY);
+      const who = name.trim().slice(0, 24);
+      if (who) localStorage.setItem(NAME_KEY, who);
+      else localStorage.removeItem(NAME_KEY);
     } catch {
       // Private browsing can refuse storage. The page still works for this visit.
     }
-  }, [stage, aiId, name, story, counts, sample]);
+  }, [stage, aiId, name, story, counts, sample, edits]);
 
   // What the deck shows: the AI's story with the export's counts laid over it,
   // or either one alone.
@@ -139,6 +159,7 @@ function Flow() {
 
   const show = (next: Story, isSample: boolean) => {
     setStory(next);
+    setEdits(noEdits());
     setSample(isSample);
     setStage("deck");
     setRun((r) => r + 1);
@@ -154,6 +175,7 @@ function Flow() {
       if (sample) {
         setStory(null);
         setSample(false);
+        setEdits(noEdits());
       }
       setCounts(counted);
       setStage("deck");
@@ -167,6 +189,7 @@ function Flow() {
   const reset = () => {
     setStory(null);
     setCounts(null);
+    setEdits(noEdits());
     setSample(false);
     setStage("home");
     if (window.location.hash) history.replaceState(null, "", window.location.pathname);
@@ -180,6 +203,8 @@ function Flow() {
         key={run}
         story={shown}
         sample={sample}
+        edits={edits}
+        onEdits={setEdits}
         onReset={reset}
         onExport={needsCounts ? loadExport : undefined}
         onAddStory={fromExportOnly ? () => setStage("home") : undefined}

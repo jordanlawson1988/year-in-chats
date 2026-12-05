@@ -1,8 +1,19 @@
-import { domToBlob } from "modern-screenshot";
+import { createContext, destroyContext, domToCanvas } from "modern-screenshot";
 
 const W = 360;
 const H = 640;
 const SCALE = 3; // 1080 x 1920, the Instagram Story size
+
+/**
+ * How many extra times to draw a card before saving it. Safari reports the
+ * card's picture as loaded before the fonts inside it are ready, so a first
+ * draw can come out in a fallback font. Drawing again a moment later fixes it.
+ * Every browser on an iPhone is Safari underneath. The library does this by
+ * itself for pictures, but these cards have fonts and no pictures.
+ */
+export function redrawsFor(userAgent: string): number {
+  return /AppleWebKit/.test(userAgent) && !/Chrome/.test(userAgent) ? 3 : 0;
+}
 
 /**
  * Draw one card as a PNG in the browser. The card is cloned into an off-screen
@@ -26,11 +37,25 @@ export async function cardToBlob(card: HTMLElement, mark: string): Promise<Blob>
   stage.append(clone, foot);
   wrap.append(stage);
   document.body.append(wrap);
+  let canvas: HTMLCanvasElement | null = null;
   try {
     await document.fonts.ready;
     await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
-    return await domToBlob(stage, { width: W, height: H, scale: SCALE, type: "image/png" });
+    const context = await createContext(stage, { width: W, height: H, scale: SCALE, type: "image/png" });
+    try {
+      context.drawImageCount = redrawsFor(navigator.userAgent);
+      canvas = await domToCanvas(context);
+    } finally {
+      destroyContext(context);
+    }
+    const drawn = canvas;
+    return await new Promise<Blob>((done, fail) =>
+      drawn.toBlob((blob) => (blob ? done(blob) : fail(new Error("The card could not be drawn."))), "image/png"),
+    );
   } finally {
+    // Hand the canvas memory back now. An iPhone keeps a small fixed budget for
+    // canvases and "Save all images" draws one for every card.
+    if (canvas) canvas.width = canvas.height = 0;
     wrap.remove();
   }
 }

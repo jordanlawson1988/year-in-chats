@@ -7,18 +7,26 @@ import { cardToBlob, deliver } from "@/lib/export";
 import { cn } from "@/lib/utils/cn";
 import { buildCards, T, TONE } from "@/components/cards";
 
-type Props = { story: Story; sample: boolean; onReset: () => void };
+type Props = {
+  story: Story;
+  sample: boolean;
+  onReset: () => void;
+  /** Present when the story has no counts yet. Resolves to an error message, or "" on success. */
+  onExport?: (file: File, onStep: (message: string) => void) => Promise<string>;
+  /** Present when the deck was built from an export alone. */
+  onAddStory?: () => void;
+};
 
 const step = (i: number) => ({ "--i": i }) as CSSProperties;
 const fileName = (k: number) => `year-in-chats-${String(k + 1).padStart(2, "0")}.png`;
 
-export default function Deck({ story, sample, onReset }: Props) {
+export default function Deck({ story, sample, onReset, onExport, onAddStory }: Props) {
   const cards = useMemo(() => buildCards(story, sample), [story, sample]);
   const [hidden, setHidden] = useState<string[]>([]);
   const [at, setAt] = useState(0);
   const [edit, setEdit] = useState(false);
   const [clean, setClean] = useState(false);
-  const [busy, setBusy] = useState<"" | "one" | "all">("");
+  const [busy, setBusy] = useState<"" | "one" | "all" | "file">("");
   const [msg, setMsg] = useState("");
   const [ready, setReady] = useState<File[] | null>(null);
   const deck = useRef<HTMLDivElement>(null);
@@ -113,7 +121,7 @@ export default function Deck({ story, sample, onReset }: Props) {
   }, []);
 
   const tap = (e: MouseEvent<HTMLDivElement>) => {
-    if (edit || (e.target as HTMLElement).closest("button, a")) return;
+    if (edit || (e.target as HTMLElement).closest("button, a, label, input")) return;
     if (clean) {
       // Clean view has no buttons, so a double tap is the way back out.
       if (e.timeStamp - lastTap.current < 320) {
@@ -163,6 +171,16 @@ export default function Deck({ story, sample, onReset }: Props) {
     } finally {
       setBusy("");
     }
+  };
+
+  const addExport = async (file: File | undefined) => {
+    if (!file || !onExport || busy) return;
+    setBusy("file");
+    setReady(null);
+    setMsg(`Reading ${file.name}`);
+    const problem = await onExport(file, setMsg);
+    setBusy("");
+    setMsg(problem);
   };
 
   return (
@@ -215,13 +233,32 @@ export default function Deck({ story, sample, onReset }: Props) {
             >
               Clean view
             </button>
+            {onExport && (
+              <label className="act alt">
+                {busy === "file" ? "Reading your export" : "Add counts from my ChatGPT export"}
+                <input
+                  className="vh"
+                  type="file"
+                  accept=".zip,.json,application/zip,application/json"
+                  disabled={busy !== ""}
+                  onChange={(e) => {
+                    void addExport(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            )}
+            {onAddStory && (
+              <button type="button" className="act alt" onClick={onAddStory}>
+                Add my AI&apos;s story
+              </button>
+            )}
             <button type="button" className="act alt" onClick={onReset}>
               Start over
             </button>
           </div>
           <p className="note r noshot" style={step(3)}>
-            Nothing here was sent to a server. Your story lives in this page and in the link that brought you. In clean view, double-tap to
-            bring the buttons back.
+            In clean view, double-tap to bring the buttons back.
           </p>
         </section>
       </div>

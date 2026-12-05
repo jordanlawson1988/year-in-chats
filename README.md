@@ -1,6 +1,6 @@
 # Year in Chats
 
-Turn a year of your chats with ChatGPT, Claude or Gemini into story cards you can post, in the style of a music app's year-end recap.
+Turn a year of your chats with ChatGPT, Claude, Gemini, Grok, Perplexity, Muse or Kimi into story cards you can post, in the style of a music app's year-end recap.
 
 ![The home screen and five cards from the sample story](docs/preview.png)
 
@@ -9,11 +9,21 @@ Try it at [year-in-chats.vercel.app](https://year-in-chats.vercel.app). "Year in
 ## How it works
 
 1. Open the site and pick your AI.
-2. The site opens that AI with a prompt ready to send. You tap send.
+2. The site opens that AI with a prompt ready to send. You tap send. Gemini, Muse and Kimi can't take a prompt from a link, so for those you copy the prompt and paste it in.
 3. Your AI reads its own history of your chats and writes your year as a small block of JSON. It ends with a link back to the site, or a code block to copy.
 4. The site turns that into a tap-through deck. You edit the text, remove any card you don't want, and save each card as a 1080 x 1920 image for Instagram Stories.
 
-Want to look before you connect anything? Tap "See a sample first" on the home screen.
+Want to look first? Tap "See a sample" on the home screen.
+
+## Exact counts from an export
+
+Most assistants remember the gist of your past chats but can't count them, so their stories come back without numbers. If you want the numbers, load your chat export.
+
+1. In ChatGPT, open Settings, then Data controls, then Export data. The download link arrives by email.
+2. On the home screen, tap "Load my ChatGPT export" and pick the ZIP as it came.
+3. The site counts your chats, messages, active days, longest streak, months, weekdays and hours for the year.
+
+You can load the export before or after your AI writes the story. The counts are laid over the story either way. A Claude export works too.
 
 ## Why your AI does the reading
 
@@ -24,6 +34,7 @@ As of December 2026, ChatGPT, Claude and Gemini don't give outside apps a way to
 - The site is a static export. It has no database, no accounts and no API routes.
 - Your story arrives in the part of the link after the `#`, which browsers don't send to a server, or by paste.
 - It stays in your browser tab's session storage until you close the tab or tap "Start over".
+- An export file is read in your browser and reduced to counts. Only those numbers are kept, in local storage, so a story link that opens in a new tab can still use them.
 - The images are drawn in your browser.
 
 The prompt tells your AI to leave out health, money, job hunting, legal and relationship trouble, religion, politics, other people's names and children's names, and to call work "the day job". You see every card before you save it, and you can edit or remove any of them.
@@ -100,6 +111,7 @@ Open http://localhost:3000.
 ## Where things live
 
 - `lib/prompt.ts` holds the prompt your AI runs and the link for each AI.
+- `lib/chatExport.ts` reads a ChatGPT or Claude export and counts the year.
 - `lib/story.ts` holds the story type and the code that cleans what comes back.
 - `components/cards.tsx` turns a story into cards.
 - `components/Deck.tsx` is the deck, with editing and image saving.
@@ -113,11 +125,13 @@ This is an early beta. Known gaps:
 
 - It has only been tested with hand-written stories. Real replies from each AI will need prompt tuning.
 - Image saving is tested in desktop Chrome. iPhone Safari is next.
-- ChatGPT and Gemini remember the gist of your past chats but can't list them, so their stories usually come without counts. Claude can page through past chats and count them.
+- Grok, Perplexity, Muse and Kimi are wired up but untested.
+- The export reader is tested with small made-up files in the documented formats. A very large real export may be too much for a phone browser.
+- ChatGPT and Gemini remember the gist of your past chats but can't list them, so their stories usually come without counts unless you load an export. Claude can page through past chats and count them.
 - Text edits live in the page. A reload brings back the original story.
 
 ## Not affiliated
 
-This project isn't affiliated with or endorsed by OpenAI, Anthropic or Google. ChatGPT, Claude and Gemini are their trademarks.
+This project isn't affiliated with or endorsed by OpenAI, Anthropic, Google, xAI, Perplexity, Meta or Moonshot AI. ChatGPT, Claude, Gemini, Grok, Perplexity, Muse and Kimi are their trademarks.
 
 Found a bug, or got a strange story back from your AI? Open an issue with the AI you used and what went wrong. Leave your story out of the issue unless you're happy for it to be public.

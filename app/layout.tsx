@@ -7,8 +7,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Year in Chats",
-  description:
-    "Turn a year of chats with ChatGPT, Claude or Gemini into story cards you can post. Nothing is stored on a server.",
+  description: "Turn a year of chats with your AI into story cards you can post.",
 };
 
 export const viewport: Viewport = {

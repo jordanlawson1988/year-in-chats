@@ -1,22 +1,31 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Deck from "@/components/Deck";
 import Home from "@/components/Home";
 import Waiting from "@/components/Waiting";
+import { countYear, mergeCounts, pickYear, readExportFile } from "@/lib/chatExport";
 import { AIS, aiById, buildPrompt, type Ai, type AiId } from "@/lib/prompt";
 import { cleanStory, parseStory, sampleStory, type Story } from "@/lib/story";
 
 type Stage = "home" | "waiting" | "deck";
-type Boot = { stage: Stage; aiId: AiId; name: string; story: Story | null; sample: boolean };
+type Boot = { stage: Stage; aiId: AiId; name: string; story: Story | null; counts: Story | null; sample: boolean };
 
-// Session storage keeps the visitor's place while they are away in their AI's tab.
-// It is this browser tab only. Nothing here reaches a server.
+// Session storage keeps this tab's place while the visitor is away in their AI.
 const KEY = "yic:v1";
+// Counts from an export are numbers only. They sit in local storage so a story
+// link that opens in a new tab can still pick them up.
+const COUNTS_KEY = "yic:counts:v1";
 
 /** Where the visitor starts: a story in the link wins, then whatever this tab had open. */
 function readBoot(): Boot {
-  const boot: Boot = { stage: "home", aiId: "chatgpt", name: "", story: null, sample: false };
+  const boot: Boot = { stage: "home", aiId: "chatgpt", name: "", story: null, counts: null, sample: false };
+  try {
+    const kept = localStorage.getItem(COUNTS_KEY);
+    if (kept) boot.counts = cleanStory(JSON.parse(kept));
+  } catch {
+    // No stored counts.
+  }
   try {
     const saved: unknown = JSON.parse(sessionStorage.getItem(KEY) ?? "null");
     if (saved && typeof saved === "object") {
@@ -24,14 +33,13 @@ function readBoot(): Boot {
       if (typeof s.name === "string") boot.name = s.name.slice(0, 24);
       const known = AIS.find((a) => a.id === s.aiId);
       if (known) boot.aiId = known.id;
-      const kept = s.story ? cleanStory(s.story) : null;
-      if (kept) {
-        boot.story = kept;
+      const story = s.story ? cleanStory(s.story) : null;
+      if (story) {
+        boot.story = story;
         boot.sample = s.sample === true;
-        boot.stage = "deck";
-      } else if (s.stage === "waiting") {
-        boot.stage = "waiting";
       }
+      if (s.stage === "waiting") boot.stage = "waiting";
+      else if (s.stage === "deck" && (story || boot.counts)) boot.stage = "deck";
     }
   } catch {
     // A blocked or empty store just means a fresh start.
@@ -49,7 +57,7 @@ const never = () => () => {};
 
 /**
  * The page is exported as static HTML, which can't know about the link fragment
- * or this tab's storage. So the static shell is an empty stage, and the real
+ * or the browser's storage. So the static shell is an empty stage, and the real
  * flow mounts once the browser has taken over.
  */
 export default function App() {
@@ -67,6 +75,7 @@ function Flow() {
   const [aiId, setAiId] = useState<AiId>(boot.aiId);
   const [name, setName] = useState(boot.name);
   const [story, setStory] = useState<Story | null>(boot.story);
+  const [counts, setCounts] = useState<Story | null>(boot.counts);
   const [sample, setSample] = useState(boot.sample);
   const [run, setRun] = useState(0);
 
@@ -87,10 +96,21 @@ function Flow() {
   useEffect(() => {
     try {
       sessionStorage.setItem(KEY, JSON.stringify({ stage, aiId, name, story, sample }));
+      if (counts) localStorage.setItem(COUNTS_KEY, JSON.stringify(counts));
+      else localStorage.removeItem(COUNTS_KEY);
     } catch {
       // Private browsing can refuse storage. The page still works for this visit.
     }
-  }, [stage, aiId, name, story, sample]);
+  }, [stage, aiId, name, story, counts, sample]);
+
+  // What the deck shows: the AI's story with the export's counts laid over it,
+  // or either one alone.
+  const shown = useMemo(() => {
+    if (sample) return story;
+    const base = story ? (counts ? mergeCounts(story, counts) : story) : counts;
+    const who = name.trim().slice(0, 24);
+    return base && who && !base.name ? { ...base, name: who } : base;
+  }, [story, counts, sample, name]);
 
   const ai = aiById(aiId);
   const prompt = () => buildPrompt(new Date().getFullYear(), window.location.origin, name);
@@ -109,37 +129,84 @@ function Flow() {
     window.open(target.open(prompt()), "_blank", "noopener,noreferrer");
   };
 
+  // An AI that can't take the prompt from a link isn't opened yet: the next
+  // screen has the visitor copy first, so they know to paste when they arrive.
   const pick = (target: Ai) => {
-    openAi(target);
+    if (target.prefill) openAi(target);
     setAiId(target.id);
     setStage("waiting");
   };
 
   const show = (next: Story, isSample: boolean) => {
-    const who = name.trim().slice(0, 24);
-    setStory(who && !next.name ? { ...next, name: who } : next);
+    setStory(next);
     setSample(isSample);
     setStage("deck");
     setRun((r) => r + 1);
   };
 
+  const loadExport = async (file: File, onStep: (message: string) => void): Promise<string> => {
+    try {
+      const data = await readExportFile(file, onStep);
+      if (!data.source) return "That file doesn't look like a ChatGPT or Claude export.";
+      const year = pickYear(data.chats);
+      const counted = year ? countYear(data.chats, year, data.source) : null;
+      if (!counted) return "No dated chats were found in that export.";
+      if (sample) {
+        setStory(null);
+        setSample(false);
+      }
+      setCounts(counted);
+      setStage("deck");
+      setRun((r) => r + 1);
+      return "";
+    } catch {
+      return "That file couldn't be read. Load the export ZIP as it came, or the conversations.json inside it.";
+    }
+  };
+
   const reset = () => {
     setStory(null);
+    setCounts(null);
     setSample(false);
     setStage("home");
     if (window.location.hash) history.replaceState(null, "", window.location.pathname);
   };
 
-  if (stage === "deck" && story) return <Deck key={run} story={story} sample={sample} onReset={reset} />;
+  if (stage === "deck" && shown) {
+    const fromExportOnly = !sample && !story && !!counts;
+    const needsCounts = !sample && !!story && !counts && !story.totals?.chats;
+    return (
+      <Deck
+        key={run}
+        story={shown}
+        sample={sample}
+        onReset={reset}
+        onExport={needsCounts ? loadExport : undefined}
+        onAddStory={fromExportOnly ? () => setStage("home") : undefined}
+      />
+    );
+  }
   if (stage === "waiting")
-    return <Waiting ai={ai} onStory={(s) => show(s, false)} onOpen={() => openAi(ai)} onCopy={copyPrompt} onBack={() => setStage("home")} />;
+    return (
+      <Waiting
+        key={aiId}
+        ai={ai}
+        getPrompt={prompt}
+        onStory={(s) => show(s, false)}
+        onOpen={() => openAi(ai)}
+        onCopy={copyPrompt}
+        onBack={() => setStage("home")}
+      />
+    );
   return (
     <Home
       name={name}
+      note={counts && !story ? `Export loaded: ${(counts.totals?.chats ?? 0).toLocaleString("en-US")} chats in ${counts.year}. Pick your AI to add the story.` : ""}
       onName={setName}
       onPick={pick}
       onSample={() => show(sampleStory(new Date().getFullYear()), true)}
       onHave={() => setStage("waiting")}
+      onExport={loadExport}
     />
   );
 }

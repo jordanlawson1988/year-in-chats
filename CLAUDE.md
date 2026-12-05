@@ -1,6 +1,6 @@
 # Year in Chats
 
-A static site that turns a year of someone's AI chats into story cards they can post. The visitor picks ChatGPT, Claude or Gemini, the site opens that AI with a prompt, the AI writes the year as a small JSON "story", and the site renders it as a tap-through deck and exports each card as a 1080 x 1920 image.
+A static site that turns a year of someone's AI chats into story cards they can post. The visitor picks an AI (ChatGPT, Claude, Gemini, Grok, Perplexity, Muse or Kimi), the site opens that AI with a prompt, the AI writes the year as a small JSON "story", and the site renders it as a tap-through deck and exports each card as a 1080 x 1920 image.
 
 "Year in Chats" is a working name. Live at https://year-in-chats.vercel.app (Vercel project `year-in-chats`).
 
@@ -9,6 +9,13 @@ A static site that turns a year of someone's AI chats into story cards they can 
 Nothing is stored server side. There is no database, no auth, no API routes and no analytics on story content. The story reaches the page in the link fragment (`#s=...`, which browsers never send to a server) or by paste, and lives in the tab's session storage. Keep it that way: `next.config.ts` uses `output: "export"`, so anything that needs a server will fail the build.
 
 Outside apps cannot read chat history from ChatGPT, Claude or Gemini through a login, which is why the visitor's own AI does the reading.
+
+Keep that rule in the code, but keep it out of the interface. The owner asked for the "nothing is sent to a server" lines to be removed from the app as too much (December 2026). Don't add them back to screens or cards.
+
+## How a story gets in
+
+- From an AI: `lib/prompt.ts` lists each AI and whether its link can carry the prompt (`prefill`). ChatGPT, Claude, Grok and Perplexity take `?q=`. Gemini, Muse and Kimi have no documented link, so `Waiting.tsx` has the visitor copy the prompt first and tells them to paste it before they leave.
+- From an export: `lib/chatExport.ts` reads a ChatGPT or Claude export ZIP in the browser and returns a counts-only story. `App.tsx` lays those counts over the AI's story, in whichever order they arrive. Counts are numbers only and sit in local storage so a story link opened in a new tab still gets them.
 
 ## Stack
 
@@ -34,6 +41,7 @@ components/
 lib/
   story.ts      the Story type, parsing and cleaning of untrusted input, sample data
   prompt.ts     the prompt the visitor's AI runs, and the link for each AI
+  chatExport.ts ChatGPT or Claude export -> exact counts for the year, and the merge with a story
   export.ts     card -> PNG, share sheet or download
   utils/cn.ts
 tests/unit/     Vitest
@@ -66,7 +74,7 @@ None.
 
 ## Not done yet
 
-- Not run against real ChatGPT, Gemini or Claude output. Only tested with hand-written stories.
+- Not run against real output from any of the AIs. Only tested with hand-written stories. Grok, Perplexity, Muse and Kimi links are untested on real devices.
+- The export reader is tested with small made-up files. A very large real export is parsed in memory and may be too much for a phone.
 - Image export is tested in desktop Chromium, not on iPhone Safari.
 - Text edits live in the page only. A reload brings back the original story.
-- Exact counts from an uploaded export file (the earlier prototype did this) are not ported.

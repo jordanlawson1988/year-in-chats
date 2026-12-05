@@ -1,34 +1,26 @@
-export type AiId = "chatgpt" | "claude" | "gemini";
+export type AiId = "chatgpt" | "claude" | "gemini" | "grok" | "perplexity" | "muse" | "kimi";
 
 export type Ai = {
   id: AiId;
   name: string;
-  /** True when a link can open this AI with the prompt already typed in. */
+  /** True when a link can open this AI with the prompt already in place. */
   prefill: boolean;
   open: (prompt: string) => string;
 };
 
-// ChatGPT and Claude accept a prompt in the link (?q=). Neither sends it without
-// a tap. Gemini has no such link, so the prompt goes on the clipboard instead.
+const q = encodeURIComponent;
+
+// ChatGPT, Claude, Grok and Perplexity accept a prompt in the link (?q=). The
+// others have no such link that we know of, so the prompt goes on the clipboard
+// and the link opens the AI's home page. Checked December 2026.
 export const AIS: Ai[] = [
-  {
-    id: "chatgpt",
-    name: "ChatGPT",
-    prefill: true,
-    open: (p) => `https://chatgpt.com/?q=${encodeURIComponent(p)}`,
-  },
-  {
-    id: "claude",
-    name: "Claude",
-    prefill: true,
-    open: (p) => `https://claude.ai/new?q=${encodeURIComponent(p)}`,
-  },
-  {
-    id: "gemini",
-    name: "Gemini",
-    prefill: false,
-    open: () => "https://gemini.google.com/app",
-  },
+  { id: "chatgpt", name: "ChatGPT", prefill: true, open: (p) => `https://chatgpt.com/?q=${q(p)}` },
+  { id: "claude", name: "Claude", prefill: true, open: (p) => `https://claude.ai/new?q=${q(p)}` },
+  { id: "gemini", name: "Gemini", prefill: false, open: () => "https://gemini.google.com/app" },
+  { id: "grok", name: "Grok", prefill: true, open: (p) => `https://grok.com/?q=${q(p)}` },
+  { id: "perplexity", name: "Perplexity", prefill: true, open: (p) => `https://www.perplexity.ai/search?q=${q(p)}` },
+  { id: "muse", name: "Muse", prefill: false, open: () => "https://muse.ai/" },
+  { id: "kimi", name: "Kimi", prefill: false, open: () => "https://www.kimi.com/" },
 ];
 
 export const aiById = (id: AiId): Ai => AIS.find((a) => a.id === id) ?? AIS[0];

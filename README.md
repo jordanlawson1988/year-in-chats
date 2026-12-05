@@ -4,7 +4,7 @@ Turn a year of your chats with ChatGPT, Claude or Gemini into story cards you ca
 
 ![The home screen and five cards from the sample story](docs/preview.png)
 
-"Year in Chats" is a working name.
+Try it at [year-in-chats.vercel.app](https://year-in-chats.vercel.app). "Year in Chats" is a working name.
 
 ## How it works
 

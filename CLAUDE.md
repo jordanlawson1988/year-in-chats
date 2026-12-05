@@ -2,7 +2,7 @@
 
 A static site that turns a year of someone's AI chats into story cards they can post. The visitor picks ChatGPT, Claude or Gemini, the site opens that AI with a prompt, the AI writes the year as a small JSON "story", and the site renders it as a tap-through deck and exports each card as a 1080 x 1920 image.
 
-"Year in Chats" is a working name.
+"Year in Chats" is a working name. Live at https://year-in-chats.vercel.app (Vercel project `year-in-chats`).
 
 ## The rule that shapes everything
 

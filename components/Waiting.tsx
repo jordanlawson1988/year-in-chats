@@ -31,7 +31,10 @@ export default function Waiting({ ai, getPrompt, onStory, onOpen, onCopy, onBack
   const read = (raw: string) => {
     const story = parseStory(raw);
     if (story) onStory(story);
-    else setStatus(`That doesn't look like a story yet. Copy the whole code block from ${ai.name} and try again.`);
+    else
+      setStatus(
+        `That doesn't look like a story yet. Copy the whole code block from ${ai.name} and try again. If ${ai.name} said it can't see your past chats, go back and pick another AI.`,
+      );
   };
 
   const paste = async () => {
@@ -87,8 +90,16 @@ export default function Waiting({ ai, getPrompt, onStory, onOpen, onCopy, onBack
     <div className="phone">
       <section className="setup">
         <p className="wm">Year in Chats</p>
-        <h1 className="h">{ai.prefill ? `Now send it in ${ai.name}.` : `Bring your story back from ${ai.name}.`}</h1>
-        {ai.prefill && <p className="p">The prompt should already be there. If it isn&apos;t, paste it. It&apos;s on your clipboard.</p>}
+        <h1 className="h">
+          {!ai.prefill ? `Bring your story back from ${ai.name}.` : ai.sends ? `${ai.name} should be writing your story.` : `Now send it in ${ai.name}.`}
+        </h1>
+        {ai.prefill && (
+          <p className="p">
+            {ai.sends
+              ? "It starts by itself. If it didn't, paste the prompt and send it. It's on your clipboard."
+              : `The prompt should already be there. ${ai.name} may ask you to confirm it first, because it came from a link. If it isn't there, paste it. It's on your clipboard.`}
+          </p>
+        )}
         <p className="p">{`When ${ai.name} finishes, tap the link it gives you, or copy its code block and come back to this tab.`}</p>
         <button type="button" className="pick" onClick={paste}>
           Paste my story

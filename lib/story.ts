@@ -38,6 +38,9 @@ export type Story = {
 
 type Loose = Record<string, unknown>;
 
+/** The longest headline figure a storyline card has room for. */
+export const BIG_MAX = 12;
+
 const isObj = (v: unknown): v is Loose =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -136,8 +139,10 @@ export function cleanStory(raw: unknown): Story | null {
     const title = text(x.title, 70);
     if (!title) return undefined;
     const lines = list<string>(x.lines, 5, (l) => text(l, 110));
-    const big = text(x.big, 12);
-    return big ? { title, big, lines } : { title, lines };
+    // The headline figure is set very large. One that is too long to fit is
+    // left out, because cutting it mid-word reads worse than not having it.
+    const big = text(x.big, 40);
+    return big && big.length <= BIG_MAX ? { title, big, lines } : { title, lines };
   });
   if (stories.length) story.stories = stories;
 
@@ -164,13 +169,15 @@ export function cleanStory(raw: unknown): Story | null {
   return hasContent ? story : null;
 }
 
-const safeDecode = (s: string): string => {
-  try {
-    return decodeURIComponent(s);
-  } catch {
-    return s;
-  }
-};
+/** Decode percent-escapes, leaving alone any that are malformed. */
+const decode = (s: string): string =>
+  s.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+    try {
+      return decodeURIComponent(run);
+    } catch {
+      return run;
+    }
+  });
 
 const fromBase64Url = (s: string): string => {
   try {
@@ -182,29 +189,101 @@ const fromBase64Url = (s: string): string => {
   }
 };
 
+/** The text a story link carries after "#s=" or "#b=". */
+function fromFragment(kind: string, raw: string): string {
+  if (kind === "b") return fromBase64Url(raw);
+  // Some encoders write a space as "+". A real plus sign would arrive as %2B.
+  let s = raw.includes("%20") ? raw : raw.replace(/\+/g, " ");
+  // A link that was encoded twice still starts with an escaped brace after one pass.
+  for (let pass = 0; pass < 3; pass++) {
+    s = decode(s);
+    if (!/^%(25)*7B/i.test(s)) break;
+  }
+  return s;
+}
+
+/** Quotes and spaces as a phone keyboard or a chat app may have rewritten them. */
+const straighten = (s: string): string =>
+  s
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u00A0\u2007\u202F]/g, " ")
+    .replace(/[\u200B\uFEFF]/g, "");
+
+/**
+ * Every complete {...} in the text that is not inside another one. Braces in
+ * quoted strings don't count. An opening brace that never closes, as loose
+ * prose can have, is skipped and the search goes on after it.
+ */
+function objectsIn(s: string): string[] {
+  const out: string[] = [];
+  let from = 0;
+  for (let tries = 0; tries < 20 && from < s.length; tries++) {
+    let depth = 0;
+    let start = -1;
+    let inString = false;
+    let escaped = false;
+    for (let i = from; i < s.length; i++) {
+      const c = s[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (c === "\\") escaped = true;
+        else if (c === '"') inString = false;
+      } else if (c === '"') {
+        inString = depth > 0;
+      } else if (c === "{") {
+        if (depth === 0) start = i;
+        depth++;
+      } else if (c === "}" && depth > 0) {
+        depth--;
+        if (depth === 0) out.push(s.slice(start, i + 1));
+      }
+    }
+    if (depth === 0) break;
+    from = start + 1;
+  }
+  return out;
+}
+
+/** The last story in a piece of text, so a corrected reply wins over a first draft. */
+function lastStoryIn(text: string): Story | null {
+  const straight = straighten(text);
+  // The text as written comes first: straightening would break a story that
+  // has curly quotes inside its own strings.
+  for (const variant of straight === text ? [text] : [text, straight]) {
+    let found: Story | null = null;
+    for (const body of objectsIn(variant)) {
+      for (const candidate of [body, body.replace(/,\s*([}\]])/g, "$1")]) {
+        try {
+          found = cleanStory(JSON.parse(candidate)) ?? found;
+          break;
+        } catch {
+          // try the next, more forgiving form
+        }
+      }
+    }
+    if (found) return found;
+  }
+  return null;
+}
+
+const MAX_INPUT = 400_000;
+
 /**
  * Read a story from whatever the visitor has: a link fragment, a whole link,
  * a fenced code block, or the AI's full reply with JSON somewhere inside it.
+ * JSON written out in the text is tried before a link, because a link built
+ * by hand is the likelier of the two to be damaged.
  */
 export function parseStory(input: string): Story | null {
-  let s = input.trim();
+  const s = input.trim().slice(0, MAX_INPUT);
   if (!s) return null;
-  const mark = s.match(/#([sb])=(\S+)/);
-  if (mark) s = mark[1] === "b" ? fromBase64Url(mark[2]) : safeDecode(mark[2]);
-  else if (/^%7B/i.test(s)) s = safeDecode(s);
-
-  const a = s.indexOf("{");
-  const b = s.lastIndexOf("}");
-  if (a < 0 || b <= a) return null;
-  const body = s.slice(a, b + 1);
-  const straight = body.replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
-  const candidates = [body, straight, straight.replace(/,\s*([}\]])/g, "$1")];
-  for (const candidate of candidates) {
-    try {
-      return cleanStory(JSON.parse(candidate));
-    } catch {
-      // try the next, more forgiving form
-    }
+  const texts = [s];
+  for (const mark of s.matchAll(/#([sb])=(\S+)/g)) texts.push(fromFragment(mark[1], mark[2]));
+  if (/^%7B/i.test(s)) texts.push(fromFragment("s", s));
+  for (const text of texts) {
+    const story = lastStoryIn(text);
+    if (story) return story;
   }
   return null;
 }

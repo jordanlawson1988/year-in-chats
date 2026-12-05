@@ -6,7 +6,7 @@ A static site that turns a year of someone's AI chats into story cards they can 
 
 ## The rule that shapes everything
 
-Nothing is stored server side. There is no database, no auth, no API routes and no analytics on story content. The story reaches the page in the link fragment (`#s=...`, which browsers never send to a server) or by paste, and lives in the tab's session storage. Keep it that way: `next.config.ts` uses `output: "export"`, so anything that needs a server will fail the build.
+Nothing is stored server side. There is no database, no auth, no API routes and no analytics on story content. The story reaches the page in the link fragment (`#s=...`, which browsers never send to a server) or by paste, and lives in the tab's session storage, together with the visitor's text edits and removed cards. Keep it that way: `next.config.ts` uses `output: "export"`, so anything that needs a server will fail the build.
 
 Outside apps cannot read chat history from ChatGPT, Claude or Gemini through a login, which is why the visitor's own AI does the reading.
 
@@ -14,8 +14,9 @@ Keep that rule in the code, but keep it out of the interface. The owner asked fo
 
 ## How a story gets in
 
-- From an AI: `lib/prompt.ts` lists each AI and whether its link can carry the prompt (`prefill`). ChatGPT, Claude, Grok and Perplexity take `?q=`. Gemini, Muse and Kimi have no documented link, so `Waiting.tsx` has the visitor copy the prompt first and tells them to paste it before they leave.
-- From an export: `lib/chatExport.ts` reads a ChatGPT or Claude export ZIP in the browser and returns a counts-only story. `App.tsx` lays those counts over the AI's story, in whichever order they arrive. Counts are numbers only and sit in local storage so a story link opened in a new tab still gets them.
+- From an AI: `lib/prompt.ts` lists each AI and whether its link can carry the prompt (`prefill`). ChatGPT, Claude, Grok and Perplexity take `?q=`. Perplexity also sends it without a tap (`sends`). Gemini, Muse and Kimi have no link we could confirm, so `Waiting.tsx` has the visitor copy the prompt first and tells them to paste it before they leave. The comment above `AIS` says what is known about each link and how it was checked.
+- `parseStory` in `lib/story.ts` takes whatever the visitor brings back: a link, a code block, or a whole reply. JSON written out in the text is tried before a link, and the last story in the text wins.
+- From an export: `lib/chatExport.ts` reads a ChatGPT or Claude export ZIP in the browser and returns a counts-only story. The file is read as a stream. `lib/jsonItems.ts` hands over one conversation at a time, so a large export never sits in memory whole. Don't go back to parsing the whole file at once. `App.tsx` lays the counts over the AI's story, in whichever order they arrive. Counts are numbers only and sit in local storage so a story link opened in a new tab still gets them. The first name for the cover sits there too, because an AI often leaves it out of the story.
 
 ## Stack
 
@@ -38,14 +39,17 @@ components/
   Home.tsx      pick an AI, optional first name, sample
   Waiting.tsx   paste the story back
   Deck.tsx      the deck: navigation, edit text, remove card, save images
-  cards.tsx     story -> cards. A card exists only when its data does.
+  cards.tsx     story -> cards. A card exists only when its data does. Editable text is a <T>.
 lib/
   story.ts      the Story type, parsing and cleaning of untrusted input, sample data
   prompt.ts     the prompt the visitor's AI runs, and the link for each AI
   chatExport.ts ChatGPT or Claude export -> exact counts for the year, and the merge with a story
+  jsonItems.ts  a JSON file as a stream of bytes -> the entries of its list, one at a time
+  edits.ts      the visitor's text edits and removed cards, kept in session storage
   export.ts     card -> PNG, share sheet or download
   utils/cn.ts
 tests/unit/     Vitest
+tests/fixtures/ whole replies from real models, read by tests/unit/replies.test.ts
 docs/           the preview image used in the README
 ```
 
@@ -62,6 +66,8 @@ npm test
 
 - Story text is untrusted. Render it as React text only, never as HTML.
 - If the story shape changes, change `lib/story.ts`, the JSON shape in `lib/prompt.ts` and the tests together.
+- The prompt travels in a link, so it has to stay short. A test in `tests/unit/prompt.test.ts` fails if a link grows past 4,096 characters.
+- Edits are typed straight into the page with `contenteditable`, outside React. `Deck.tsx` saves each one by card id and the position of its `<T>` on that card, and puts them back after a reload. Keep one `<T>` out of another, and treat what comes back from storage as untrusted: set it as text, never as HTML.
 - Card copy is plain: no em dashes, no hype words, short sentences.
 - Privacy rules for what the AI may include live in step 3 of the prompt in `lib/prompt.ts`.
 
@@ -75,7 +81,10 @@ None.
 
 ## Not done yet
 
-- Not run against real output from any of the AIs. Only tested with hand-written stories. Grok, Perplexity, Muse and Kimi links are untested on real devices.
-- The export reader is tested with small made-up files. A very large real export is parsed in memory and may be too much for a phone.
-- Image export is tested in desktop Chromium, not on iPhone Safari.
-- Text edits live in the page only. A reload brings back the original story.
+All of these need a real account or a real phone. None could be done from a build machine.
+
+- The prompt has only been run through Claude models with a made-up history (see `tests/fixtures/replies/`). It has not been run inside any of the seven apps with a real history.
+- The Grok, Perplexity, Muse and Kimi links are unopened on real devices. What `lib/prompt.ts` assumes about them comes from help pages and other people's reports.
+- Image export is tested in desktop Chromium, not on iPhone Safari. `lib/export.ts` draws the card again in Safari because of a known font timing problem there, but that path has only run in Chromium with an iPhone user agent.
+- The export reader is tested with made-up files, up to 734 MB, in desktop Chromium and Node. It has not been run on a phone or against a real export.
+- There is no reader for a Gemini (Google Takeout) export.

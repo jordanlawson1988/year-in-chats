@@ -1,5 +1,6 @@
+import { BlobWriter, TextReader, ZipWriter, configure } from "@zip.js/zip.js";
 import { describe, expect, it } from "vitest";
-import { countYear, mergeCounts, pickYear, readChats } from "../../lib/chatExport";
+import { countYear, mergeCounts, pickYear, readChats, readExportFile } from "../../lib/chatExport";
 import type { Story } from "../../lib/story";
 
 // Local-time stamps at midday, so the counts hold in any time zone.
@@ -134,5 +135,53 @@ describe("mergeCounts", () => {
 
   it("leaves the story alone when the years differ", () => {
     expect(mergeCounts({ ...fromAi, year: 2025 }, counts)).toEqual({ ...fromAi, year: 2025 });
+  });
+});
+
+describe("readExportFile", () => {
+  configure({ useWebWorkers: false });
+  const body = JSON.stringify(gptExport);
+
+  async function zipOf(files: Record<string, string>): Promise<File> {
+    const writer = new ZipWriter(new BlobWriter("application/zip"));
+    for (const [name, text] of Object.entries(files)) await writer.add(name, new TextReader(text));
+    return new File([await writer.close()], "export.zip");
+  }
+
+  it("reads a bare conversations.json without loading it as one string", async () => {
+    const file = new File([body], "conversations.json");
+    file.text = () => Promise.reject(new Error("the whole file was read at once"));
+    const got = await readExportFile(file);
+    expect(got.source).toBe("ChatGPT");
+    expect(got.chats).toHaveLength(5);
+    expect(got.chats[0].times).toHaveLength(3);
+  });
+
+  it("reads the conversations out of a ZIP and leaves the other files alone", async () => {
+    const file = await zipOf({ "user.json": '{"id":"someone"}', "conversations.json": body, "chat.html": "<html>{[</html>" });
+    const got = await readExportFile(file);
+    expect(got.source).toBe("ChatGPT");
+    expect(got.chats).toHaveLength(5);
+  });
+
+  it("reads an export that is split over numbered files", async () => {
+    const file = await zipOf({
+      "conversations-000.json": JSON.stringify(gptExport.slice(0, 2)),
+      "conversations-001.json": JSON.stringify(gptExport.slice(2)),
+    });
+    expect((await readExportFile(file)).chats).toHaveLength(5);
+  });
+
+  it("says how far along it is", async () => {
+    const steps: string[] = [];
+    await readExportFile(await zipOf({ "conversations.json": body }), (m) => steps.push(m));
+    expect(steps.at(-1)).toBe("Reading your export, 100%");
+    await readExportFile(new File([body], "conversations.json"), (m) => steps.push(m));
+    expect(steps.at(-1)).toBe("Reading your export, 100%");
+  });
+
+  it("refuses a file that was cut short", async () => {
+    await expect(readExportFile(new File([body.slice(0, -40)], "conversations.json"))).rejects.toThrow();
+    await expect(readExportFile(await zipOf({ "conversations.json": body.slice(0, -40) }))).rejects.toThrow();
   });
 });

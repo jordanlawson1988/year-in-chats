@@ -4,6 +4,7 @@
 // own messages. The result is a counts-only Story the deck can show by itself
 // or merge into the story the visitor's AI wrote.
 
+import { itemScanner } from "@/lib/jsonItems";
 import type { Story, Topic, Totals } from "@/lib/story";
 
 export type Chat = { title: string; first: string; times: number[] };
@@ -13,6 +14,7 @@ type Loose = Record<string, unknown>;
 const isObj = (v: unknown): v is Loose => typeof v === "object" && v !== null && !Array.isArray(v);
 
 const DAY = 864e5;
+const BREAK_EVERY = 8 * 1024 * 1024; // bytes read between pauses for the page to redraw
 
 function toChat(title: unknown, msgs: { t: number; x: string }[]): Chat | null {
   if (!msgs.length) return null;
@@ -236,29 +238,67 @@ export function mergeCounts(story: Story, counts: Story): Story {
 /**
  * Read an export file in the browser. A ZIP is opened in place and only its
  * conversations files are unpacked. A bare conversations.json works too.
+ *
+ * The file is read as a stream and each conversation is reduced to a Chat as
+ * soon as it has been read, so a large export never sits in memory whole.
  */
 export async function readExportFile(file: File, onStep?: (message: string) => void): Promise<Export> {
   const out: Export = { chats: [], source: "" };
-  const take = (text: string) => {
-    const part = readChats(JSON.parse(text));
-    out.chats.push(...part.chats);
-    out.source ||= part.source;
+  let total = 0;
+  let read = 0;
+  let shown = -1;
+  let sinceBreak = 0;
+
+  // One conversations file: bytes go in, chats come out.
+  const part = () => {
+    const scanner = itemScanner((item) => {
+      const got = readChats([item]);
+      if (got.chats.length) out.chats.push(got.chats[0]);
+      out.source ||= got.source;
+    });
+    const write = async (chunk: Uint8Array) => {
+      scanner.push(chunk);
+      read += chunk.length;
+      const pct = total ? Math.min(100, Math.floor((read / total) * 100)) : 0;
+      if (pct !== shown) {
+        shown = pct;
+        onStep?.(`Reading your export, ${pct}%`);
+      }
+      // Let the page draw the new percentage now and then.
+      sinceBreak += chunk.length;
+      if (sinceBreak >= BREAK_EVERY) {
+        sinceBreak = 0;
+        await new Promise((go) => setTimeout(go));
+      }
+    };
+    return { write, end: scanner.end };
   };
 
   if (/\.json$/i.test(file.name)) {
-    take(await file.text());
+    total = file.size;
+    const { write, end } = part();
+    const reader = file.stream().getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      await write(value);
+    }
+    end();
     return out;
   }
 
-  const { BlobReader, TextWriter, ZipReader, configure } = await import("@zip.js/zip.js");
+  const { BlobReader, ZipReader, configure } = await import("@zip.js/zip.js");
   configure({ useWebWorkers: false });
   const reader = new ZipReader(new BlobReader(file));
   try {
     const entries = await reader.getEntries();
     const hits = entries.filter((e) => !e.directory && /(^|\/)conversations?([-_]?\d+)?\.json$/i.test(e.filename));
-    for (const [k, entry] of hits.entries()) {
-      onStep?.(`Reading part ${k + 1} of ${hits.length}`);
-      if (!entry.directory) take(await entry.getData(new TextWriter()));
+    total = hits.reduce((sum, e) => sum + (e.uncompressedSize ?? 0), 0);
+    for (const entry of hits) {
+      if (entry.directory) continue;
+      const { write, end } = part();
+      await entry.getData(new WritableStream<Uint8Array>({ write }));
+      end();
     }
   } finally {
     await reader.close();

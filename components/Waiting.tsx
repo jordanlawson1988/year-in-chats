@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { useGlow } from "@/components/Backdrop";
+import StartOver from "@/components/StartOver";
 import { pickColor } from "@/components/cards";
 import { pasteKeys, useDesktop } from "@/components/useDesktop";
 import { AIS, type Ai } from "@/lib/prompt";
@@ -14,9 +15,11 @@ type Props = {
   onOpen: () => void;
   onCopy: () => Promise<boolean>;
   onBack: () => void;
+  /** Clears everything and goes back to the first screen, after asking. */
+  onReset: () => void;
 };
 
-export default function Waiting({ ai, getPrompt, onStory, onOpen, onCopy, onBack }: Props) {
+export default function Waiting({ ai, getPrompt, onStory, onOpen, onCopy, onBack, onReset }: Props) {
   // An AI that takes the prompt from its link has already been opened. The
   // others can't, so the visitor copies first and is told to paste before leaving.
   const [sent, setSent] = useState(ai.prefill);
@@ -97,7 +100,10 @@ export default function Waiting({ ai, getPrompt, onStory, onOpen, onCopy, onBack
       <div className="duo">
         <div className="phone panel">
           <section className="setup">
-            <p className="wm">Year in Chats</p>
+            <div className="wm">
+              Year in Chats
+              <StartOver className="pill" onConfirm={onReset} />
+            </div>
             <h1 className="h">{`Copy the prompt, then paste it into ${ai.name}.`}</h1>
             <p className="p">{`${ai.name} can't take a prompt from a link, so this one is two taps.`}</p>
             <button type="button" className="pick" onClick={copy}>
@@ -139,7 +145,10 @@ export default function Waiting({ ai, getPrompt, onStory, onOpen, onCopy, onBack
     <div className="duo">
       <div className="phone panel">
         <section className="setup">
-          <p className="wm">Year in Chats</p>
+          <div className="wm">
+            Year in Chats
+            <StartOver className="pill" onConfirm={onReset} />
+          </div>
           <h1 className="h">
             {!ai.prefill
               ? `Bring your story back from ${ai.name}.`

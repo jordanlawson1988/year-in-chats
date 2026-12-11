@@ -229,6 +229,7 @@ function Flow() {
         onOpen={() => openAi(ai)}
         onCopy={copyPrompt}
         onBack={() => setStage("home")}
+        onReset={reset}
       />
     );
   return (

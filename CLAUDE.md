@@ -43,6 +43,7 @@ components/
   Backdrop.tsx  the moving background on a tablet or desktop. useGlow tints it with a card color.
   Preview.tsx   the sample deck playing beside the home screen on a desktop
   useDesktop.ts the desktop breakpoint (1024px), shared with the desktop rules in globals.css
+  StartOver.tsx "Start over" button that asks first (a native modal dialog), on the waiting screen and the deck
 lib/
   story.ts      the Story type, parsing and cleaning of untrusted input, sample data
   prompt.ts     the prompt the visitor's AI runs, and the link for each AI

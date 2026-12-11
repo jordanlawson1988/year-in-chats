@@ -8,6 +8,7 @@ import { cardToBlob, deliver } from "@/lib/export";
 import { cn } from "@/lib/utils/cn";
 import { useGlow } from "@/components/Backdrop";
 import { buildCards, T, TONE } from "@/components/cards";
+import StartOver from "@/components/StartOver";
 
 type Props = {
   story: Story;
@@ -131,7 +132,7 @@ export default function Deck({ story, sample, edits, onEdits, onReset, onExport,
   }, [edit, total]);
 
   const tap = (e: MouseEvent<HTMLDivElement>) => {
-    if (edit || (e.target as HTMLElement).closest("button, a, label, input")) return;
+    if (edit || (e.target as HTMLElement).closest("button, a, label, input, dialog")) return;
     if (clean) {
       // Clean view has no buttons, so a double tap is the way back out.
       if (e.timeStamp - lastTap.current < 320) {
@@ -209,6 +210,8 @@ export default function Deck({ story, sample, edits, onEdits, onReset, onExport,
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     const el = e.target as HTMLElement | null;
     if (el?.isContentEditable || (el && /INPUT|TEXTAREA/.test(el.tagName))) return;
+    // The "Start over?" question is open: its own keys only.
+    if (document.querySelector("dialog[open]")) return;
     if (e.key === "ArrowRight") {
       e.preventDefault();
       go(cur + 1);
@@ -257,6 +260,7 @@ export default function Deck({ story, sample, edits, onEdits, onReset, onExport,
                   Remove card
                 </button>
               )}
+              <StartOver onConfirm={onReset} />
             </span>
           </div>
         </header>
@@ -314,9 +318,7 @@ export default function Deck({ story, sample, edits, onEdits, onReset, onExport,
                   Add my AI&apos;s story
                 </button>
               )}
-              <button type="button" className="act alt" onClick={onReset}>
-                Start over
-              </button>
+              <StartOver className="act alt" onConfirm={onReset} />
             </div>
             <p className="note r noshot" style={step(3)}>
               In clean view, double-tap to bring the buttons back.

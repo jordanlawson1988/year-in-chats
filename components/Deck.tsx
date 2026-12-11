@@ -6,6 +6,7 @@ import { editFor, withEdit, withHidden, type Edits } from "@/lib/edits";
 import type { Story } from "@/lib/story";
 import { cardToBlob, deliver } from "@/lib/export";
 import { cn } from "@/lib/utils/cn";
+import { useGlow } from "@/components/Backdrop";
 import { buildCards, T, TONE } from "@/components/cards";
 
 type Props = {
@@ -51,6 +52,7 @@ export default function Deck({ story, sample, edits, onEdits, onReset, onExport,
   const onEnd = cur === total - 1;
   const endColor = visible[visible.length - 1]?.color === "ink" ? "pine" : "ink";
   const tone = onEnd ? "dark" : TONE[visible[cur].color];
+  useGlow(onEnd ? endColor : visible[cur].color);
 
   const go = (n: number) => {
     const el = deck.current;
@@ -128,26 +130,6 @@ export default function Deck({ story, sample, edits, onEdits, onReset, onExport,
     });
   }, [edit, total]);
 
-  const onKey = useEffectEvent((e: KeyboardEvent) => {
-    const el = e.target as HTMLElement | null;
-    if (el?.isContentEditable || (el && /INPUT|TEXTAREA/.test(el.tagName))) return;
-    if (e.key === "ArrowRight") {
-      e.preventDefault();
-      go(cur + 1);
-    } else if (e.key === "ArrowLeft") {
-      e.preventDefault();
-      go(cur - 1);
-    } else if (e.key === "Escape") {
-      setClean(false);
-      setEdit(false);
-    }
-  });
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => onKey(e);
-    document.addEventListener("keydown", handler);
-    return () => document.removeEventListener("keydown", handler);
-  }, []);
-
   const tap = (e: MouseEvent<HTMLDivElement>) => {
     if (edit || (e.target as HTMLElement).closest("button, a, label, input")) return;
     if (clean) {
@@ -224,121 +206,197 @@ export default function Deck({ story, sample, edits, onEdits, onReset, onExport,
     setMsg(problem);
   };
 
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    const el = e.target as HTMLElement | null;
+    if (el?.isContentEditable || (el && /INPUT|TEXTAREA/.test(el.tagName))) return;
+    if (e.key === "ArrowRight") {
+      e.preventDefault();
+      go(cur + 1);
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      go(cur - 1);
+    } else if (e.key === "Escape") {
+      setClean(false);
+      setEdit(false);
+    } else if (e.metaKey || e.ctrlKey || e.altKey) {
+      return;
+    } else if (e.key === "e" || e.key === "E") {
+      e.preventDefault();
+      setEdit((v) => !v);
+    } else if ((e.key === "s" || e.key === "S") && !onEnd) {
+      e.preventDefault();
+      void save("one");
+    }
+  });
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => onKey(e);
+    document.addEventListener("keydown", handler);
+    return () => document.removeEventListener("keydown", handler);
+  }, []);
+
   return (
-    <div className={cn("phone", clean && "clean", edit && "editing")} data-tone={tone}>
-      <header className="top">
-        <div className="segs" aria-hidden="true">
-          {Array.from({ length: total }, (_, k) => (
-            <i key={k} className={cn("seg", k <= cur && "done")} />
+    <div className={cn("stage", clean && "clean")}>
+      <button type="button" className="side prev" aria-label="Previous card" disabled={cur === 0} onClick={() => go(cur - 1)}>
+        <span aria-hidden="true">←</span>
+      </button>
+      <div className={cn("phone", clean && "clean", edit && "editing")} data-tone={tone}>
+        <header className="top">
+          <div className="segs" aria-hidden="true">
+            {Array.from({ length: total }, (_, k) => (
+              <i key={k} className={cn("seg", k <= cur && "done")} />
+            ))}
+          </div>
+          <div className="brand">
+            <span>{`${cur + 1} / ${total}`}</span>
+            <span className="tools">
+              <button type="button" aria-pressed={edit} onClick={() => setEdit((v) => !v)}>
+                {edit ? "Done editing" : "Edit text"}
+              </button>
+              {!onEnd && (
+                <button type="button" onClick={remove}>
+                  Remove card
+                </button>
+              )}
+            </span>
+          </div>
+        </header>
+
+        <div className="deck" ref={deck} tabIndex={0} aria-roledescription="carousel" aria-label="Your year in chats" onClick={tap} onInput={typed}>
+          {visible.map((c, k) => (
+            <section
+              key={c.id}
+              className={`card k-${c.color}`}
+              data-card={c.id}
+              data-tone={TONE[c.color]}
+              aria-label={`${k + 1} of ${total}, ${c.label}`}
+            >
+              {c.body}
+            </section>
           ))}
+          <section className={`card k-${endColor}`} data-card="end" data-tone="dark" aria-label={`${total} of ${total}, the end`}>
+            <T as="h2" className="h pop r">{`That's ${story.year}.`}</T>
+            <T className="p r" i={1}>
+              {story.seen ??
+                (story.counted ? `Counted by ${story.ai} from your chat history.` : `Written by ${story.ai} from what it remembers of your chats.`)}
+            </T>
+            <div className="btns r noshot" style={step(2)}>
+              <button type="button" className="act" disabled={busy !== ""} onClick={() => save("all")}>
+                {busy === "all" ? "Making images" : "Save all images"}
+              </button>
+              <button
+                type="button"
+                className="act alt"
+                onClick={() => {
+                  setEdit(false);
+                  setClean(true);
+                  go(0);
+                }}
+              >
+                Clean view
+              </button>
+              {onExport && (
+                <label className="act alt">
+                  {busy === "file" ? "Reading your export" : "Add counts from my ChatGPT export"}
+                  <input
+                    className="vh"
+                    type="file"
+                    accept=".zip,.json,application/zip,application/json"
+                    disabled={busy !== ""}
+                    onChange={(e) => {
+                      void addExport(e.target.files?.[0]);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+              )}
+              {onAddStory && (
+                <button type="button" className="act alt" onClick={onAddStory}>
+                  Add my AI&apos;s story
+                </button>
+              )}
+              <button type="button" className="act alt" onClick={onReset}>
+                Start over
+              </button>
+            </div>
+            <p className="note r noshot" style={step(3)}>
+              In clean view, double-tap to bring the buttons back.
+            </p>
+          </section>
         </div>
-        <div className="brand">
-          <span>{`${cur + 1} / ${total}`}</span>
-          <span className="tools">
-            <button type="button" aria-pressed={edit} onClick={() => setEdit((v) => !v)}>
-              {edit ? "Done editing" : "Edit text"}
-            </button>
-            {!onEnd && (
-              <button type="button" onClick={remove}>
-                Remove card
+
+        {msg && (
+          <p className="toast" role="status">
+            <span>{msg}</span>
+            {ready && (
+              <button type="button" onClick={() => hand(ready)}>
+                Share
               </button>
             )}
-          </span>
-        </div>
-      </header>
-
-      <div className="deck" ref={deck} tabIndex={0} aria-roledescription="carousel" aria-label="Your year in chats" onClick={tap} onInput={typed}>
-        {visible.map((c, k) => (
-          <section key={c.id} className={`card k-${c.color}`} data-card={c.id} data-tone={TONE[c.color]} aria-label={`${k + 1} of ${total}, ${c.label}`}>
-            {c.body}
-          </section>
-        ))}
-        <section className={`card k-${endColor}`} data-card="end" data-tone="dark" aria-label={`${total} of ${total}, the end`}>
-          <T as="h2" className="h pop r">{`That's ${story.year}.`}</T>
-          <T className="p r" i={1}>
-            {story.seen ??
-              (story.counted ? `Counted by ${story.ai} from your chat history.` : `Written by ${story.ai} from what it remembers of your chats.`)}
-          </T>
-          <div className="btns r noshot" style={step(2)}>
-            <button type="button" className="act" disabled={busy !== ""} onClick={() => save("all")}>
-              {busy === "all" ? "Making images" : "Save all images"}
-            </button>
             <button
               type="button"
-              className="act alt"
+              className="x"
+              aria-label="Dismiss"
               onClick={() => {
-                setEdit(false);
-                setClean(true);
-                go(0);
+                setMsg("");
+                setReady(null);
               }}
             >
-              Clean view
+              ×
             </button>
-            {onExport && (
-              <label className="act alt">
-                {busy === "file" ? "Reading your export" : "Add counts from my ChatGPT export"}
-                <input
-                  className="vh"
-                  type="file"
-                  accept=".zip,.json,application/zip,application/json"
-                  disabled={busy !== ""}
-                  onChange={(e) => {
-                    void addExport(e.target.files?.[0]);
-                    e.target.value = "";
-                  }}
-                />
-              </label>
-            )}
-            {onAddStory && (
-              <button type="button" className="act alt" onClick={onAddStory}>
-                Add my AI&apos;s story
-              </button>
-            )}
-            <button type="button" className="act alt" onClick={onReset}>
-              Start over
-            </button>
-          </div>
-          <p className="note r noshot" style={step(3)}>
-            In clean view, double-tap to bring the buttons back.
           </p>
-        </section>
-      </div>
+        )}
 
-      {msg && (
-        <p className="toast" role="status">
-          <span>{msg}</span>
-          {ready && (
-            <button type="button" onClick={() => hand(ready)}>
-              Share
+        <nav className="nav" aria-label="Cards">
+          <button type="button" disabled={cur === 0} onClick={() => go(cur - 1)}>
+            Back
+          </button>
+          {!onEnd && (
+            <button type="button" className="save" disabled={busy !== ""} onClick={() => save("one")}>
+              {busy === "one" ? "Saving" : "Save image"}
             </button>
           )}
-          <button
-            type="button"
-            className="x"
-            aria-label="Dismiss"
-            onClick={() => {
-              setMsg("");
-              setReady(null);
-            }}
-          >
-            ×
+          <button type="button" onClick={() => go(onEnd ? 0 : cur + 1)}>
+            {onEnd ? "Replay" : "Next"}
           </button>
-        </p>
-      )}
-
-      <nav className="nav" aria-label="Cards">
-        <button type="button" disabled={cur === 0} onClick={() => go(cur - 1)}>
-          Back
+        </nav>
+      </div>
+      <button type="button" className="side next" aria-label={onEnd ? "Back to the first card" : "Next card"} onClick={() => go(onEnd ? 0 : cur + 1)}>
+        <span aria-hidden="true">{onEnd ? "↺" : "→"}</span>
+      </button>
+      <aside className="rail" aria-label="All cards">
+        <p className="rail-h">{`Your ${story.year} in ${total} cards`}</p>
+        <ol>
+          {[...visible.map((c) => c.label), "The end"].map((label, k) => (
+            <li key={k}>
+              <button type="button" className={cn(k === cur && "now")} aria-current={k === cur} onClick={() => go(k)}>
+                <b>{String(k + 1).padStart(2, "0")}</b>
+                {label}
+              </button>
+            </li>
+          ))}
+        </ol>
+        <button type="button" className="act" disabled={busy !== ""} onClick={() => save("all")}>
+          {busy === "all" ? "Making images" : "Save all images"}
         </button>
-        {!onEnd && (
-          <button type="button" className="save" disabled={busy !== ""} onClick={() => save("one")}>
-            {busy === "one" ? "Saving" : "Save image"}
-          </button>
-        )}
-        <button type="button" onClick={() => go(onEnd ? 0 : cur + 1)}>
-          {onEnd ? "Replay" : "Next"}
-        </button>
-      </nav>
+        <dl className="keys">
+          <div>
+            <dt>← →</dt>
+            <dd>Move between cards</dd>
+          </div>
+          <div>
+            <dt>E</dt>
+            <dd>Edit text</dd>
+          </div>
+          <div>
+            <dt>S</dt>
+            <dd>Save this card</dd>
+          </div>
+          <div>
+            <dt>Esc</dt>
+            <dd>Leave clean view</dd>
+          </div>
+        </dl>
+      </aside>
     </div>
   );
 }

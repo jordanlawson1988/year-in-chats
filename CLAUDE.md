@@ -40,6 +40,9 @@ components/
   Waiting.tsx   paste the story back
   Deck.tsx      the deck: navigation, edit text, remove card, save images
   cards.tsx     story -> cards. A card exists only when its data does. Editable text is a <T>.
+  Backdrop.tsx  the moving background on a tablet or desktop. useGlow tints it with a card color.
+  Preview.tsx   the sample deck playing beside the home screen on a desktop
+  useDesktop.ts the desktop breakpoint (1024px), shared with the desktop rules in globals.css
 lib/
   story.ts      the Story type, parsing and cleaning of untrusted input, sample data
   prompt.ts     the prompt the visitor's AI runs, and the link for each AI
@@ -68,6 +71,7 @@ npm test
 - If the story shape changes, change `lib/story.ts`, the JSON shape in `lib/prompt.ts` and the tests together.
 - The prompt travels in a link, so it has to stay short. A test in `tests/unit/prompt.test.ts` fails if a link grows past 4,096 characters.
 - Edits are typed straight into the page with `contenteditable`, outside React. `Deck.tsx` saves each one by card id and the position of its `<T>` on that card, and puts them back after a reload. Keep one `<T>` out of another, and treat what comes back from storage as untrusted: set it as text, never as HTML.
+- Desktop (1024px and up) gets its own layout: the home and waiting panels sit beside a live sample or a step list, and the deck shows the card at 9:16 with arrows and a card list. Below that width the page is the phone layout, unchanged. The backdrop is decoration only and stops under reduced motion.
 - Card copy is plain: no em dashes, no hype words, short sentences.
 - Privacy rules for what the AI may include live in step 3 of the prompt in `lib/prompt.ts`.
 

@@ -14,7 +14,11 @@ export const TONE: Record<Color, "dark" | "light"> = {
   bone: "light",
 };
 
-export type CardSpec = { id: string; color: Color; label: string; body: ReactNode };
+/** The color of each AI's button on the home screen, by its place in `AIS`. */
+const PICK: Color[] = ["tomato", "sun", "pink", "bone", "tomato", "pink", "sun"];
+export const pickColor = (k: number): Color => PICK[((k % PICK.length) + PICK.length) % PICK.length];
+
+export type CardSpec ={ id: string; color: Color; label: string; body: ReactNode };
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];

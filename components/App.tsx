@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from "react";
+import Backdrop from "@/components/Backdrop";
 import Deck from "@/components/Deck";
 import Home from "@/components/Home";
 import Waiting from "@/components/Waiting";
@@ -80,7 +81,14 @@ export default function App() {
     () => true,
     () => false,
   );
-  return inBrowser ? <Flow /> : <div className="phone" aria-busy="true" />;
+  return inBrowser ? (
+    <>
+      <Backdrop />
+      <Flow />
+    </>
+  ) : (
+    <div className="phone" aria-busy="true" />
+  );
 }
 
 function Flow() {
@@ -226,7 +234,11 @@ function Flow() {
   return (
     <Home
       name={name}
-      note={counts && !story ? `Export loaded: ${(counts.totals?.chats ?? 0).toLocaleString("en-US")} chats in ${counts.year}. Pick your AI to add the story.` : ""}
+      note={
+        counts && !story
+          ? `Export loaded: ${(counts.totals?.chats ?? 0).toLocaleString("en-US")} chats in ${counts.year}. Pick your AI to add the story.`
+          : ""
+      }
       onName={setName}
       onPick={pick}
       onSample={() => show(sampleStory(new Date().getFullYear()), true)}
